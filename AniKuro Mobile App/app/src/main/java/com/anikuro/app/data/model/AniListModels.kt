@@ -51,7 +51,8 @@ enum class AppThemeStyle(val label: String) {
 data class AppSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val themeStyle: AppThemeStyle = AppThemeStyle.DYNAMIC,
-    val pureBlackDarkMode: Boolean = false
+    val pureBlackDarkMode: Boolean = false,
+    val appLockEnabled: Boolean = false
 )
 
 data class MediaTitle(

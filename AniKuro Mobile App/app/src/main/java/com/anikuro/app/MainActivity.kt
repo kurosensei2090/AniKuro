@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +30,7 @@ import coil.ImageLoader
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import com.anikuro.app.data.local.AiringNotificationScheduler
+import com.anikuro.app.data.local.AppLockHelper
 import com.anikuro.app.data.local.AppReleaseInfo
 import com.anikuro.app.data.local.AppUpdater
 import com.anikuro.app.ui.modals.AiSuggestionsSheet
@@ -53,7 +54,7 @@ private enum class MainTab(
     PROFILE("Profile", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val viewModel: AniKuroViewModel by viewModels()
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -87,6 +88,23 @@ class MainActivity : ComponentActivity() {
             var showSettings by remember { mutableStateOf(false) }
             var showAiSuggestions by remember { mutableStateOf(false) }
             var pendingUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+            var isUnlocked by remember { mutableStateOf(!uiState.settings.appLockEnabled) }
+            var lockError by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(Unit) {
+                if (uiState.settings.appLockEnabled && !isUnlocked) {
+                    AppLockHelper.authenticate(
+                        activity = this@MainActivity,
+                        onSuccess = {
+                            isUnlocked = true
+                            lockError = null
+                        },
+                        onError = { err ->
+                            lockError = err
+                        }
+                    )
+                }
+            }
 
             LaunchedEffect(Unit) {
                 try {
@@ -127,6 +145,68 @@ class MainActivity : ComponentActivity() {
                 themeStyle = uiState.settings.themeStyle,
                 pureBlackDarkMode = uiState.settings.pureBlackDarkMode
             ) {
+                if (uiState.settings.appLockEnabled && !isUnlocked) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Column(
+                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = androidx.compose.foundation.shape.CircleShape,
+                                modifier = Modifier.size(72.dp)
+                            ) {
+                                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fingerprint,
+                                        contentDescription = "Locked",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(38.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(20.dp))
+                            Text(
+                                text = "AniKuro is Locked",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = lockError ?: "Unlock with your fingerprint or device password",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (lockError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Spacer(Modifier.height(24.dp))
+                            Button(
+                                onClick = {
+                                    lockError = null
+                                    AppLockHelper.authenticate(
+                                        activity = this@MainActivity,
+                                        onSuccess = {
+                                            isUnlocked = true
+                                            lockError = null
+                                        },
+                                        onError = { err ->
+                                            lockError = err
+                                        }
+                                    )
+                                }
+                            ) {
+                                Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Unlock")
+                            }
+                        }
+                    }
+                } else {
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -285,6 +365,7 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { pendingUpdate = null }
                         )
                     }
+                }
                 }
             }
         }

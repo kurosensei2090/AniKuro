@@ -25,10 +25,12 @@ class PreferencesManager(context: Context) {
         val styleName = prefs.getString(KEY_THEME_STYLE, AppThemeStyle.DYNAMIC.name)
         val style = AppThemeStyle.entries.firstOrNull { it.name == styleName } ?: AppThemeStyle.DYNAMIC
         val pureBlack = prefs.getBoolean(KEY_PURE_BLACK, false)
+        val appLock = prefs.getBoolean(KEY_APP_LOCK, false)
         return AppSettings(
             themeMode = mode,
             themeStyle = style,
-            pureBlackDarkMode = pureBlack
+            pureBlackDarkMode = pureBlack,
+            appLockEnabled = appLock
         )
     }
 
@@ -37,6 +39,7 @@ class PreferencesManager(context: Context) {
             .putString(KEY_THEME_MODE, settings.themeMode.name)
             .putString(KEY_THEME_STYLE, settings.themeStyle.name)
             .putBoolean(KEY_PURE_BLACK, settings.pureBlackDarkMode)
+            .putBoolean(KEY_APP_LOCK, settings.appLockEnabled)
             .apply()
     }
 
@@ -95,5 +98,6 @@ class PreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_THEME_STYLE = "theme_style"
         private const val KEY_PURE_BLACK = "pure_black_dark_mode"
+        private const val KEY_APP_LOCK = "app_lock_enabled"
     }
 }

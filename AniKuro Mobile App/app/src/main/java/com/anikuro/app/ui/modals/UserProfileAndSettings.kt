@@ -20,7 +20,10 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Public
+import androidx.fragment.app.FragmentActivity
+import com.anikuro.app.data.local.AppLockHelper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -174,6 +177,63 @@ fun SettingsSheet(
                     checked = settings.pureBlackDarkMode,
                     onCheckedChange = { checked ->
                         onUpdateSettings { it.copy(pureBlackDarkMode = checked) }
+                    }
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+
+            // App Lock row
+            val context = LocalContext.current
+            var lockError by remember { mutableStateOf<String?>(null) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "App Lock",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = lockError ?: "Use fingerprint or device password to unlock",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (lockError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.appLockEnabled,
+                    onCheckedChange = { checked ->
+                        lockError = null
+                        val activity = context as? FragmentActivity
+                        if (activity == null) {
+                            onUpdateSettings { it.copy(appLockEnabled = checked) }
+                            return@Switch
+                        }
+                        if (!AppLockHelper.isDeviceSecured(context)) {
+                            lockError = "Set a screen lock (PIN, password, or fingerprint) in Android Settings first"
+                            return@Switch
+                        }
+                        AppLockHelper.authenticate(
+                            activity = activity,
+                            title = if (checked) "Enable App Lock" else "Disable App Lock",
+                            subtitle = "Confirm with fingerprint or device password",
+                            onSuccess = {
+                                onUpdateSettings { it.copy(appLockEnabled = checked) }
+                            },
+                            onError = { err ->
+                                lockError = err
+                            }
+                        )
                     }
                 )
             }
