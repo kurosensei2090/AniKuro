@@ -26,9 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anikuro.app.data.local.AiringNotificationScheduler
+import com.anikuro.app.data.local.AppReleaseInfo
+import com.anikuro.app.data.local.AppUpdater
 import com.anikuro.app.ui.modals.AiSuggestionsSheet
 import com.anikuro.app.ui.modals.MediaDetailSheet
 import com.anikuro.app.ui.modals.SettingsSheet
+import com.anikuro.app.ui.modals.UpdateAvailableDialog
 import com.anikuro.app.ui.modals.UserProfileSheet
 import com.anikuro.app.ui.screens.*
 import com.anikuro.app.ui.state.AniKuroViewModel
@@ -65,6 +68,17 @@ class MainActivity : ComponentActivity() {
             var currentTab by remember { mutableStateOf(MainTab.DISCOVER) }
             var showSettings by remember { mutableStateOf(false) }
             var showAiSuggestions by remember { mutableStateOf(false) }
+            var pendingUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+
+            LaunchedEffect(Unit) {
+                try {
+                    val release = AppUpdater.checkForUpdates(this@MainActivity)
+                    if (release.isUpdateAvailable) {
+                        pendingUpdate = release
+                    }
+                } catch (_: Exception) {
+                }
+            }
 
             LaunchedEffect(Unit) {
                 viewModel.messages.collect { msg ->
@@ -217,6 +231,13 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openMediaDetail(media)
                             },
                             onDismiss = { showAiSuggestions = false }
+                        )
+                    }
+
+                    pendingUpdate?.let { rel ->
+                        UpdateAvailableDialog(
+                            release = rel,
+                            onDismiss = { pendingUpdate = null }
                         )
                     }
                 }
