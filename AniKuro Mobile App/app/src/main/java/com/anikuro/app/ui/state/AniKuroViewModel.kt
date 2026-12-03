@@ -337,6 +337,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
             lastSyncTimeMs = System.currentTimeMillis()
             _uiState.update { it.copy(isSyncing = true, isMyListLoading = true) }
             try {
+                val prevAllowAdult = _uiState.value.currentUser?.displayAdultContent == true
                 val viewer = AniListApi.fetchViewer(token)
                 prefs.saveCachedUser(viewer)
                 val anime = AniListApi.fetchUserMediaList(viewer.id, MediaType.ANIME, token)
@@ -352,6 +353,9 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                         isSyncing = false,
                         isMyListLoading = false
                     )
+                }
+                if (viewer.displayAdultContent != prevAllowAdult) {
+                    loadCalendar()
                 }
                 if (showToast) {
                     _messages.tryEmit("Synced ${anime.size} anime & ${manga.size} manga")
@@ -453,7 +457,8 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                 val nowSec = System.currentTimeMillis() / 1000L
                 val startSec = nowSec - (12 * 3600L)
                 val endSec = nowSec + (7 * 24 * 3600L)
-                val items = AniListApi.fetchAiringSchedule(startSec, endSec)
+                val allowAdult = _uiState.value.currentUser?.displayAdultContent == true
+                val items = AniListApi.fetchAiringSchedule(startSec, endSec, allowAdult = allowAdult)
                 _uiState.update { it.copy(airingSchedule = items, isCalendarLoading = false) }
             } catch (e: Exception) {
                 _uiState.update {
@@ -778,6 +783,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         _messages.tryEmit("Signed out of AniList")
+        loadCalendar()
     }
 
     companion object {

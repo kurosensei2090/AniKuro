@@ -43,6 +43,7 @@ object AniListApi {
         studios(isMain: true) { nodes { name } }
         nextAiringEpisode { episode airingAt timeUntilAiring }
         trailer { id site thumbnail }
+        isAdult
     """
 
     private const val LIST_MEDIA_FRAGMENT = """
@@ -420,7 +421,8 @@ object AniListApi {
 
     suspend fun fetchAiringSchedule(
         startSeconds: Long,
-        endSeconds: Long
+        endSeconds: Long,
+        allowAdult: Boolean = false
     ): List<AiringScheduleItem> {
         val query = """
             query (${'$'}start: Int, ${'$'}end: Int, ${'$'}page: Int) {
@@ -448,7 +450,7 @@ object AniListApi {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
                 val mediaObj = item.optJSONObject("media") ?: continue
-                if (mediaObj.optBoolean("isAdult", false)) continue
+                if (!allowAdult && mediaObj.optBoolean("isAdult", false)) continue
                 add(
                     AiringScheduleItem(
                         id = item.optInt("id"),
@@ -709,6 +711,7 @@ object AniListApi {
                 about(asHtml: false)
                 avatar { large medium }
                 bannerImage
+                options { displayAdultContent }
                 statistics {
                   anime { count episodesWatched minutesWatched meanScore }
                   manga { count chaptersRead meanScore }
@@ -734,6 +737,7 @@ object AniListApi {
                 about(asHtml: false)
                 avatar { large medium }
                 bannerImage
+                options { displayAdultContent }
                 statistics {
                   anime { count episodesWatched minutesWatched meanScore }
                   manga { count chaptersRead meanScore }
@@ -973,6 +977,7 @@ object AniListApi {
                 ?: obj.optJSONObject("avatar")?.optString("medium"),
             bannerUrl = obj.optString("bannerImage").takeIf { it.isNotBlank() && it != "null" },
             about = obj.optString("about").takeIf { it.isNotBlank() && it != "null" }?.let(::cleanRichText),
+            displayAdultContent = obj.optJSONObject("options")?.optBoolean("displayAdultContent", false) ?: false,
             stats = UserStats(
                 animeCount = animeStats?.optInt("count", 0) ?: 0,
                 episodesWatched = animeStats?.optInt("episodesWatched", 0) ?: 0,

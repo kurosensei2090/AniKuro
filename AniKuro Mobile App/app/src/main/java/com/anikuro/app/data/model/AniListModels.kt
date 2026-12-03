@@ -196,6 +196,7 @@ data class UserProfile(
     val avatarUrl: String? = null,
     val bannerUrl: String? = null,
     val about: String? = null,
+    val displayAdultContent: Boolean = false,
     val stats: UserStats = UserStats(),
     val favouriteAnime: List<MediaItem> = emptyList(),
     val favouriteManga: List<MediaItem> = emptyList()

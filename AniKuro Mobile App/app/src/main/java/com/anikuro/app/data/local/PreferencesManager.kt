@@ -50,6 +50,7 @@ class PreferencesManager(context: Context) {
                 avatarUrl = o.optString("avatarUrl").takeIf { it.isNotBlank() },
                 bannerUrl = o.optString("bannerUrl").takeIf { it.isNotBlank() },
                 about = o.optString("about").takeIf { it.isNotBlank() },
+                displayAdultContent = o.optBoolean("displayAdultContent", false),
                 stats = UserStats(
                     animeCount = o.optInt("animeCount", 0),
                     episodesWatched = o.optInt("episodesWatched", 0),
@@ -76,6 +77,7 @@ class PreferencesManager(context: Context) {
             put("avatarUrl", user.avatarUrl.orEmpty())
             put("bannerUrl", user.bannerUrl.orEmpty())
             put("about", user.about.orEmpty())
+            put("displayAdultContent", user.displayAdultContent)
             put("animeCount", user.stats.animeCount)
             put("episodesWatched", user.stats.episodesWatched)
             put("minutesWatched", user.stats.minutesWatched)
