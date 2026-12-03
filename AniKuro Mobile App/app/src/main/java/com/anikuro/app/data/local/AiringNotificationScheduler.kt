@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.anikuro.app.AiringNotificationReceiver
+import com.anikuro.app.data.model.AiringScheduleItem
 import com.anikuro.app.data.model.UserListEntry
 import com.anikuro.app.data.model.WatchStatus
 import org.json.JSONArray
@@ -135,6 +136,74 @@ object AiringNotificationScheduler {
 
         checkAndNotifyDueEpisodes(appContext)
         ensureBackgroundWorker(appContext)
+    }
+
+    /**
+     * Cross-references the airing schedule (including the last 12 hours of aired episodes)
+     * against the user's Watching/Rewatching anime so episodes that aired before the app
+     * was opened or synced are still notified immediately.
+     */
+    fun processAiringSchedule(
+        context: Context,
+        schedule: List<AiringScheduleItem>,
+        entries: List<UserListEntry>
+    ) {
+        if (schedule.isEmpty() || entries.isEmpty()) return
+        ensureChannel(context)
+        val appContext = context.applicationContext
+        val watchedIds = entries
+            .asSequence()
+            .filter { it.status == WatchStatus.CURRENT || it.status == WatchStatus.REPEATING }
+            .map { it.media.id }
+            .toHashSet()
+        if (watchedIds.isEmpty()) return
+
+        val nowMs = System.currentTimeMillis()
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+
+        schedule.forEach { item ->
+            if (item.media.id !in watchedIds) return@forEach
+            val airingMs = item.airingAt * 1000L
+            val title = item.media.title.preferred
+            val notifKey = "notified_${item.media.id}_${item.episode}"
+            val notifId = item.media.id * 10000 + item.episode
+
+            if (airingMs <= nowMs && nowMs - airingMs <= 12L * 3600 * 1000L) {
+                if (!prefs.getBoolean(notifKey, false)) {
+                    AiringNotificationReceiver.showNotification(
+                        appContext,
+                        "New Episode Aired!",
+                        "$title • Episode ${item.episode} is now out!",
+                        notifId,
+                        notifKey
+                    )
+                }
+            } else if (alarmManager != null && airingMs > nowMs && airingMs - nowMs <= 7L * 24 * 3600 * 1000L) {
+                if (!prefs.getBoolean(notifKey, false)) {
+                    val intent = Intent(appContext, AiringNotificationReceiver::class.java).apply {
+                        putExtra("title", "New Episode Aired!")
+                        putExtra("body", "$title • Episode ${item.episode} is now out!")
+                        putExtra("id", notifId)
+                        putExtra("notif_key", notifKey)
+                    }
+                    val pi = PendingIntent.getBroadcast(
+                        appContext,
+                        notifId,
+                        intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
+                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
+                        } else {
+                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
+                        }
+                    } catch (_: SecurityException) {
+                    }
+                }
+            }
+        }
     }
 
     fun checkAndNotifyDueEpisodes(context: Context) {

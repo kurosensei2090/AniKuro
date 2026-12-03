@@ -343,6 +343,11 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                 val anime = AniListApi.fetchUserMediaList(viewer.id, MediaType.ANIME, token)
                 val manga = AniListApi.fetchUserMediaList(viewer.id, MediaType.MANGA, token)
                 AiringNotificationScheduler.scheduleUpcoming(getApplication(), anime)
+                AiringNotificationScheduler.processAiringSchedule(
+                    getApplication(),
+                    _uiState.value.airingSchedule,
+                    anime
+                )
                 val entriesMap = (anime + manga).associateBy { it.media.id }
                 _uiState.update {
                     it.copy(
@@ -459,6 +464,11 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                 val endSec = nowSec + (7 * 24 * 3600L)
                 val allowAdult = _uiState.value.currentUser?.displayAdultContent == true
                 val items = AniListApi.fetchAiringSchedule(startSec, endSec, allowAdult = allowAdult)
+                AiringNotificationScheduler.processAiringSchedule(
+                    getApplication(),
+                    items,
+                    _uiState.value.animeEntries
+                )
                 _uiState.update { it.copy(airingSchedule = items, isCalendarLoading = false) }
             } catch (e: Exception) {
                 _uiState.update {

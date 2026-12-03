@@ -104,6 +104,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(Unit) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !AiringNotificationScheduler.areNotificationsEnabled(this@MainActivity)
+                ) {
+                    val res = snackbarHostState.showSnackbar(
+                        message = "Notifications are disabled for AniKuro",
+                        actionLabel = "Enable",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (res == SnackbarResult.ActionPerformed) {
+                        val settingsIntent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                        }
+                        startActivity(settingsIntent)
+                    }
+                }
+            }
+
             AniKuroTheme(
                 themeMode = uiState.settings.themeMode,
                 themeStyle = uiState.settings.themeStyle,
