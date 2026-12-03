@@ -17,12 +17,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.fragment.app.FragmentActivity
+import com.anikuro.app.data.local.AiringNotificationScheduler
 import com.anikuro.app.data.local.AppLockHelper
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -238,6 +242,101 @@ fun SettingsSheet(
                         )
                     }
                 )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
+
+            // Background Episode Alerts Setup (for POCO / MIUI / Power Saving)
+            val exactAlarmsAllowed = AiringNotificationScheduler.canScheduleExactAlarms(context)
+            val batteryUnrestricted = AiringNotificationScheduler.isIgnoringBatteryOptimizations(context)
+            val isPocoOrXiaomi = AiringNotificationScheduler.isXiaomiOrPoco()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Background Episode Alerts",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                if (!exactAlarmsAllowed) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { AiringNotificationScheduler.openExactAlarmSettings(context) }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Allow Exact Alarms", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Required for on-time episode alerts in power saving mode",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                if (!batteryUnrestricted) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { AiringNotificationScheduler.openBatteryOptimizationSettings(context) }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.BatteryChargingFull, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Set Battery to Unrestricted", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Prevents system battery saver from blocking background alerts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                if (isPocoOrXiaomi) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { AiringNotificationScheduler.openAutostartSettings(context) }
+                            .padding(vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable POCO / MIUI Autostart", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Required on POCO/Xiaomi so alerts fire when app is closed",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
+                if (exactAlarmsAllowed && batteryUnrestricted && !isPocoOrXiaomi) {
+                    Text(
+                        text = "Background alarms and battery settings are ready.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))

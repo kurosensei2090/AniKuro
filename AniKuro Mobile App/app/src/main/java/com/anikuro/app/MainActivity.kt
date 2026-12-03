@@ -58,7 +58,12 @@ class MainActivity : FragmentActivity() {
     private val viewModel: AniKuroViewModel by viewModels()
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    ) { granted ->
+        if (granted) {
+            AiringNotificationScheduler.rescheduleFromCache(this)
+            AiringNotificationScheduler.ensureBackgroundWorker(this)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
