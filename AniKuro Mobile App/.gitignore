@@ -57,6 +57,7 @@ captures/
 *.keystore
 *.p12
 *.pem
+keystore.properties
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild
