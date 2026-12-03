@@ -7,8 +7,8 @@ import com.anikuro.app.data.model.MediaType
 import com.anikuro.app.data.remote.AniListApi
 
 /**
- * Periodic background worker that checks due tracked episodes and refreshes
- * upcoming airing times for the signed-in user's Watching/Rewatching anime.
+ * Periodic background worker that notifies for locally cached due episodes (works offline)
+ * and refreshes upcoming airing times from AniList when network is available.
  */
 class AiringCheckWorker(
     appContext: Context,
@@ -16,7 +16,7 @@ class AiringCheckWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        AiringNotificationScheduler.checkAndNotifyDueEpisodes(applicationContext)
+        AiringNotificationScheduler.rescheduleFromCache(applicationContext)
 
         val prefs = PreferencesManager(applicationContext)
         val token = prefs.getToken()
@@ -33,7 +33,7 @@ class AiringCheckWorker(
                 )
                 AiringNotificationScheduler.processAiringSchedule(applicationContext, schedule, anime)
             } catch (_: Exception) {
-                return Result.retry()
+                // Offline or transient network error: cached checks already ran above.
             }
         }
         return Result.success()

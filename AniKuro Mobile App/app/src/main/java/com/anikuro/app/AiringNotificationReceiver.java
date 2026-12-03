@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Build;
+import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -29,7 +30,25 @@ public class AiringNotificationReceiver extends BroadcastReceiver {
         String notifKey = intent.getStringExtra("notif_key");
 
         if (title == null || body == null) return;
-        showNotification(context, title, body, id, notifKey);
+
+        PowerManager.WakeLock wakeLock = null;
+        try {
+            PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AniKuro:NotifWakeLock");
+                wakeLock.acquire(5000L);
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            showNotification(context, title, body, id, notifKey);
+        } finally {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                try {
+                    wakeLock.release();
+                } catch (Exception ignored) {}
+            }
+        }
     }
 
     public static void showNotification(

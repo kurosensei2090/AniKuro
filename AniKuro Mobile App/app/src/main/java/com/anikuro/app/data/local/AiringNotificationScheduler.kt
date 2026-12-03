@@ -11,9 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.anikuro.app.AiringNotificationReceiver
@@ -29,6 +27,11 @@ object AiringNotificationScheduler {
     private const val PREFS_NAME = "anikuro_notif_prefs"
     private const val KEY_TRACKED_EPISODES = "tracked_episodes_json"
     private const val WORK_NAME = "anikuro_airing_check_work"
+    private const val TRACK_FUTURE_MS = 14L * 24 * 3600 * 1000L
+    private const val TRACK_PAST_MS = 24L * 3600 * 1000L
+
+    private fun notifIdFor(mediaId: Int, episode: Int): Int =
+        ("${mediaId}_${episode}".hashCode() and 0x7FFFFFFF)
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,6 +63,43 @@ object AiringNotificationScheduler {
         }
     }
 
+    private fun armAlarm(
+        appContext: Context,
+        alarmManager: AlarmManager?,
+        mediaId: Int,
+        title: String,
+        episode: Int,
+        airingMs: Long
+    ) {
+        if (alarmManager == null) return
+        val notifKey = "notified_${mediaId}_${episode}"
+        val notifId = notifIdFor(mediaId, episode)
+        val intent = Intent(appContext, AiringNotificationReceiver::class.java).apply {
+            putExtra("title", "New Episode Aired!")
+            putExtra("body", "$title • Episode $episode is now out!")
+            putExtra("id", notifId)
+            putExtra("notif_key", notifKey)
+        }
+        val pi = PendingIntent.getBroadcast(
+            appContext,
+            notifId,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
+            }
+        } catch (_: SecurityException) {
+            try {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     fun scheduleUpcoming(context: Context, entries: List<UserListEntry>) {
         ensureChannel(context)
         val appContext = context.applicationContext
@@ -67,8 +107,6 @@ object AiringNotificationScheduler {
         val nowMs = System.currentTimeMillis()
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        // Merge newly fetched watching/rewatching episodes with still-relevant tracked ones
-        // so an episode that just aired before sync is still caught if not yet notified.
         val trackedByKey = LinkedHashMap<String, JSONObject>()
         val existingRaw = prefs.getString(KEY_TRACKED_EPISODES, null)
         if (!existingRaw.isNullOrBlank()) {
@@ -77,7 +115,7 @@ object AiringNotificationScheduler {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val airingMs = obj.optLong("airingAt", 0L) * 1000L
-                    if (airingMs > 0L && nowMs - airingMs <= 24L * 3600 * 1000L) {
+                    if (airingMs > 0L && nowMs - airingMs <= TRACK_PAST_MS) {
                         val key = "${obj.optInt("mediaId")}_${obj.optInt("episode")}"
                         trackedByKey[key] = obj
                     }
@@ -93,7 +131,7 @@ object AiringNotificationScheduler {
             val title = entry.media.title.preferred
             val trackKey = "${entry.media.id}_${next.episode}"
 
-            if (airingMs - nowMs <= 7L * 24 * 3600 * 1000L && nowMs - airingMs <= 24L * 3600 * 1000L) {
+            if (airingMs - nowMs <= TRACK_FUTURE_MS && nowMs - airingMs <= TRACK_PAST_MS) {
                 trackedByKey[trackKey] = JSONObject().apply {
                     put("mediaId", entry.media.id)
                     put("title", title)
@@ -102,30 +140,10 @@ object AiringNotificationScheduler {
                 }
             }
 
-            if (alarmManager != null && airingMs > nowMs && airingMs - nowMs <= 7L * 24 * 3600 * 1000L) {
+            if (airingMs > nowMs && airingMs - nowMs <= TRACK_FUTURE_MS) {
                 val notifKey = "notified_${entry.media.id}_${next.episode}"
                 if (!prefs.getBoolean(notifKey, false)) {
-                    val notifId = entry.media.id * 10000 + next.episode
-                    val intent = Intent(appContext, AiringNotificationReceiver::class.java).apply {
-                        putExtra("title", "New Episode Aired!")
-                        putExtra("body", "$title • Episode ${next.episode} is now out!")
-                        putExtra("id", notifId)
-                        putExtra("notif_key", notifKey)
-                    }
-                    val pi = PendingIntent.getBroadcast(
-                        appContext,
-                        notifId,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
-                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
-                        } else {
-                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
-                        }
-                    } catch (_: SecurityException) {
-                    }
+                    armAlarm(appContext, alarmManager, entry.media.id, title, next.episode, airingMs)
                 }
             }
         }
@@ -139,10 +157,35 @@ object AiringNotificationScheduler {
     }
 
     /**
-     * Cross-references the airing schedule (including the last 12 hours of aired episodes)
-     * against the user's Watching/Rewatching anime so episodes that aired before the app
-     * was opened or synced are still notified immediately.
+     * Re-arms AlarmManager alarms from locally cached tracked episodes (works 100% offline,
+     * e.g. after device reboot) and fires any notifications that became due while offline.
      */
+    fun rescheduleFromCache(context: Context) {
+        ensureChannel(context)
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_TRACKED_EPISODES, null) ?: return
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        val nowMs = System.currentTimeMillis()
+
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val mediaId = obj.optInt("mediaId")
+                val title = obj.optString("title")
+                val episode = obj.optInt("episode")
+                val airingMs = obj.optLong("airingAt", 0L) * 1000L
+                val notifKey = "notified_${mediaId}_${episode}"
+                if (airingMs > nowMs && airingMs - nowMs <= TRACK_FUTURE_MS && !prefs.getBoolean(notifKey, false)) {
+                    armAlarm(appContext, alarmManager, mediaId, title, episode, airingMs)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        checkAndNotifyDueEpisodes(appContext)
+    }
+
     fun processAiringSchedule(
         context: Context,
         schedule: List<AiringScheduleItem>,
@@ -167,7 +210,7 @@ object AiringNotificationScheduler {
             val airingMs = item.airingAt * 1000L
             val title = item.media.title.preferred
             val notifKey = "notified_${item.media.id}_${item.episode}"
-            val notifId = item.media.id * 10000 + item.episode
+            val notifId = notifIdFor(item.media.id, item.episode)
 
             if (airingMs <= nowMs && nowMs - airingMs <= 12L * 3600 * 1000L) {
                 if (!prefs.getBoolean(notifKey, false)) {
@@ -179,28 +222,9 @@ object AiringNotificationScheduler {
                         notifKey
                     )
                 }
-            } else if (alarmManager != null && airingMs > nowMs && airingMs - nowMs <= 7L * 24 * 3600 * 1000L) {
+            } else if (airingMs > nowMs && airingMs - nowMs <= TRACK_FUTURE_MS) {
                 if (!prefs.getBoolean(notifKey, false)) {
-                    val intent = Intent(appContext, AiringNotificationReceiver::class.java).apply {
-                        putExtra("title", "New Episode Aired!")
-                        putExtra("body", "$title • Episode ${item.episode} is now out!")
-                        putExtra("id", notifId)
-                        putExtra("notif_key", notifKey)
-                    }
-                    val pi = PendingIntent.getBroadcast(
-                        appContext,
-                        notifId,
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms()) {
-                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
-                        } else {
-                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, airingMs, pi)
-                        }
-                    } catch (_: SecurityException) {
-                    }
+                    armAlarm(appContext, alarmManager, item.media.id, title, item.episode, airingMs)
                 }
             }
         }
@@ -208,7 +232,8 @@ object AiringNotificationScheduler {
 
     fun checkAndNotifyDueEpisodes(context: Context) {
         ensureChannel(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_TRACKED_EPISODES, null) ?: return
         val nowMs = System.currentTimeMillis()
         val kept = JSONArray()
@@ -224,14 +249,14 @@ object AiringNotificationScheduler {
                 val airingMs = airingAt * 1000L
                 val notifKey = "notified_${mediaId}_${episode}"
 
-                if (airingMs <= 0L || nowMs - airingMs > 24L * 3600 * 1000L) {
+                if (airingMs <= 0L || nowMs - airingMs > TRACK_PAST_MS) {
                     continue
                 }
 
                 if (airingMs <= nowMs && !prefs.getBoolean(notifKey, false)) {
-                    val notifId = mediaId * 10000 + episode
+                    val notifId = notifIdFor(mediaId, episode)
                     AiringNotificationReceiver.showNotification(
-                        context,
+                        appContext,
                         "New Episode Aired!",
                         "$title • Episode $episode is now out!",
                         notifId,
@@ -249,15 +274,12 @@ object AiringNotificationScheduler {
     }
 
     fun ensureBackgroundWorker(context: Context) {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
+        // No network constraint so due cached episodes still notify when offline.
         val request = PeriodicWorkRequestBuilder<AiringCheckWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(constraints)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }

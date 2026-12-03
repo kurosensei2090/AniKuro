@@ -76,7 +76,7 @@ class MainActivity : FragmentActivity() {
                 .build()
         )
         AiringNotificationScheduler.ensureChannel(this)
-        AiringNotificationScheduler.checkAndNotifyDueEpisodes(this)
+        AiringNotificationScheduler.rescheduleFromCache(this)
         AiringNotificationScheduler.ensureBackgroundWorker(this)
         requestNotificationPermissionOnFirstOpen()
         handleOAuthIntent(intent)
