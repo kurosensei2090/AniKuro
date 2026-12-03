@@ -192,14 +192,4 @@ object AiringNotificationScheduler {
             request
         )
     }
-
-    fun sendTestNotification(context: Context) {
-        AiringNotificationReceiver.showNotification(
-            context,
-            "AniKuro Episode Alerts Active",
-            "You'll be notified here as soon as new episodes of your Watching anime air.",
-            999901,
-            null
-        )
-    }
 }

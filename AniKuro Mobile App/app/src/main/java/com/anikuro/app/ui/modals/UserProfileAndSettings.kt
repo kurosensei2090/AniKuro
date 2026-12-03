@@ -2,7 +2,6 @@ package com.anikuro.app.ui.modals
 
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import android.widget.ImageView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +34,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.anikuro.app.R
-import com.anikuro.app.data.local.AiringNotificationScheduler
 import com.anikuro.app.data.local.AppReleaseInfo
 import com.anikuro.app.data.local.AppUpdater
 import com.anikuro.app.data.model.*
@@ -178,56 +175,6 @@ fun SettingsSheet(
                     onCheckedChange = { checked ->
                         onUpdateSettings { it.copy(pureBlackDarkMode = checked) }
                     }
-                )
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
-
-            // Episode Notifications row
-            val context = LocalContext.current
-            val notifEnabled = remember(showAbout) { AiringNotificationScheduler.areNotificationsEnabled(context) }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (AiringNotificationScheduler.areNotificationsEnabled(context)) {
-                            AiringNotificationScheduler.sendTestNotification(context)
-                        } else {
-                            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            }
-                            context.startActivity(intent)
-                        }
-                    }
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
-                    contentDescription = null,
-                    tint = if (notifEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Episode Notifications",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (notifEnabled) {
-                            "Enabled • Tap to send test notification"
-                        } else {
-                            "Disabled • Tap to enable in Android Settings"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
