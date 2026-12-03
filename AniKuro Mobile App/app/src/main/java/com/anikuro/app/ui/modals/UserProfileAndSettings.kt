@@ -25,9 +25,9 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.fragment.app.FragmentActivity
 import com.anikuro.app.data.local.AiringNotificationScheduler
 import com.anikuro.app.data.local.AppLockHelper
+import com.anikuro.app.data.local.findFragmentActivity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -218,9 +218,9 @@ fun SettingsSheet(
                     checked = settings.appLockEnabled,
                     onCheckedChange = { checked ->
                         lockError = null
-                        val activity = context as? FragmentActivity
+                        val activity = context.findFragmentActivity()
                         if (activity == null) {
-                            onUpdateSettings { it.copy(appLockEnabled = checked) }
+                            lockError = "Unable to launch fingerprint prompt from this screen"
                             return@Switch
                         }
                         val biometricError = AppLockHelper.checkBiometricReady(context)
