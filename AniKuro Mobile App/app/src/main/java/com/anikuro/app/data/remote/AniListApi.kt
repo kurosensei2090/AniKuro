@@ -386,7 +386,7 @@ object AniListApi {
                     ReviewItem(
                         id = r.optInt("id"),
                         summary = r.optString("summary"),
-                        body = cleanRichText(r.optString("body")),
+                        body = cleanRichText(r.optString("body"), preserveMedia = true),
                         score = r.optInt("score"),
                         rating = r.optInt("rating"),
                         ratingAmount = r.optInt("ratingAmount"),
@@ -519,7 +519,7 @@ object AniListApi {
                         userName = userObj.optString("name"),
                         userAvatar = userObj.optJSONObject("avatar")?.optString("large")
                             ?: userObj.optJSONObject("avatar")?.optString("medium"),
-                        text = obj.optString("text").takeIf { it.isNotBlank() && it != "null" }?.let(::cleanRichText),
+                        text = obj.optString("text").takeIf { it.isNotBlank() && it != "null" }?.let { cleanRichText(it, preserveMedia = true) },
                         status = obj.optString("status").takeIf { it.isNotBlank() && it != "null" },
                         progress = obj.optString("progress").takeIf { it.isNotBlank() && it != "null" },
                         media = mediaObj?.let(::parseMedia),
@@ -544,6 +544,160 @@ object AniListApi {
         val data = executeGraphQL(mutation, JSONObject().put("id", activityId), token)
         val res = data.optJSONObject("ToggleLikeV2") ?: return 0 to false
         return res.optInt("likeCount") to res.optBoolean("isLiked", false)
+    }
+
+    suspend fun fetchActivityReplies(activityId: Int, token: String? = null): List<ActivityReply> {
+        val query = """
+            query (${'$'}activityId: Int) {
+              Page(page: 1, perPage: 50) {
+                activityReplies(activityId: ${'$'}activityId) {
+                  id
+                  text(asHtml: false)
+                  createdAt
+                  user {
+                    id
+                    name
+                    avatar { medium large }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val data = executeGraphQL(query, JSONObject().put("activityId", activityId), token)
+        val arr = data.optJSONObject("Page")?.optJSONArray("activityReplies") ?: JSONArray()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val u = obj.optJSONObject("user") ?: continue
+                add(
+                    ActivityReply(
+                        id = obj.optInt("id"),
+                        userId = u.optInt("id"),
+                        userName = u.optString("name", "AniList User"),
+                        userAvatar = u.optJSONObject("avatar")?.optString("large")
+                            ?: u.optJSONObject("avatar")?.optString("medium"),
+                        text = cleanRichText(obj.optString("text"), preserveMedia = true),
+                        createdAt = obj.optLong("createdAt")
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun saveActivityReply(activityId: Int, text: String, token: String): ActivityReply {
+        val mutation = """
+            mutation (${'$'}activityId: Int, ${'$'}text: String) {
+              SaveActivityReply(activityId: ${'$'}activityId, text: ${'$'}text) {
+                id
+                text(asHtml: false)
+                createdAt
+                user {
+                  id
+                  name
+                  avatar { medium large }
+                }
+              }
+            }
+        """.trimIndent()
+        val vars = JSONObject().apply {
+            put("activityId", activityId)
+            put("text", text.trim())
+        }
+        val data = executeGraphQL(mutation, vars, token)
+        val r = data.optJSONObject("SaveActivityReply")
+            ?: throw IllegalStateException("Failed to post comment")
+        val u = r.optJSONObject("user")
+        return ActivityReply(
+            id = r.optInt("id"),
+            userId = u?.optInt("id") ?: 0,
+            userName = u?.optString("name") ?: "You",
+            userAvatar = u?.optJSONObject("avatar")?.optString("large")
+                ?: u?.optJSONObject("avatar")?.optString("medium"),
+            text = cleanRichText(r.optString("text"), preserveMedia = true),
+            createdAt = r.optLong("createdAt", System.currentTimeMillis() / 1000L)
+        )
+    }
+
+    suspend fun saveTextActivity(text: String, token: String): ActivityItem {
+        val mutation = """
+            mutation (${'$'}text: String) {
+              SaveTextActivity(text: ${'$'}text) {
+                id
+                type
+                createdAt
+                text(asHtml: false)
+                likeCount
+                replyCount
+                isLiked
+                user { id name avatar { medium large } }
+              }
+            }
+        """.trimIndent()
+        val data = executeGraphQL(mutation, JSONObject().put("text", text.trim()), token)
+        val obj = data.optJSONObject("SaveTextActivity")
+            ?: throw IllegalStateException("Failed to publish post")
+        val u = obj.optJSONObject("user")
+        return ActivityItem(
+            id = obj.optInt("id"),
+            type = obj.optString("type", "TEXT"),
+            createdAt = obj.optLong("createdAt", System.currentTimeMillis() / 1000L),
+            userId = u?.optInt("id") ?: 0,
+            userName = u?.optString("name") ?: "You",
+            userAvatar = u?.optJSONObject("avatar")?.optString("large")
+                ?: u?.optJSONObject("avatar")?.optString("medium"),
+            text = cleanRichText(obj.optString("text"), preserveMedia = true),
+            likeCount = obj.optInt("likeCount", 0),
+            replyCount = obj.optInt("replyCount", 0),
+            isLiked = obj.optBoolean("isLiked", false)
+        )
+    }
+
+    suspend fun saveReview(
+        mediaId: Int,
+        summary: String,
+        body: String,
+        score: Int,
+        isPrivate: Boolean,
+        token: String
+    ): ReviewItem {
+        val mutation = """
+            mutation (${'$'}mediaId: Int, ${'$'}summary: String, ${'$'}body: String, ${'$'}score: Int, ${'$'}private: Boolean) {
+              SaveReview(mediaId: ${'$'}mediaId, summary: ${'$'}summary, body: ${'$'}body, score: ${'$'}score, private: ${'$'}private) {
+                id
+                summary
+                body
+                score
+                rating
+                ratingAmount
+                user {
+                  name
+                  avatar { medium large }
+                }
+              }
+            }
+        """.trimIndent()
+        val vars = JSONObject().apply {
+            put("mediaId", mediaId)
+            put("summary", summary.trim())
+            put("body", body.trim())
+            put("score", score.coerceIn(0, 100))
+            put("private", isPrivate)
+        }
+        val data = executeGraphQL(mutation, vars, token)
+        val r = data.optJSONObject("SaveReview")
+            ?: throw IllegalStateException("Failed to publish review")
+        val u = r.optJSONObject("user")
+        return ReviewItem(
+            id = r.optInt("id"),
+            summary = r.optString("summary"),
+            body = cleanRichText(r.optString("body"), preserveMedia = true),
+            score = r.optInt("score"),
+            rating = r.optInt("rating"),
+            ratingAmount = r.optInt("ratingAmount"),
+            userName = u?.optString("name") ?: "You",
+            userAvatar = u?.optJSONObject("avatar")?.optString("large")
+                ?: u?.optJSONObject("avatar")?.optString("medium")
+        )
     }
 
     suspend fun fetchViewer(token: String): UserProfile {
@@ -833,10 +987,25 @@ object AniListApi {
         )
     }
 
-    fun cleanRichText(raw: String): String {
-        return raw
+    fun cleanRichText(raw: String, preserveMedia: Boolean = false): String {
+        var text = raw
             .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n\n")
+
+        if (preserveMedia) {
+            text = text
+                .replace(
+                    Regex("<img[^>]*?src=[\"']([^\"']+)[\"'][^>]*>", RegexOption.IGNORE_CASE)
+                ) { match -> "\nimg(${match.groupValues[1]})\n" }
+                .replace(
+                    Regex("<(?:video|source)[^>]*?src=[\"']([^\"']+)[\"'][^>]*>", RegexOption.IGNORE_CASE)
+                ) { match -> "\nwebm(${match.groupValues[1]})\n" }
+                .replace(
+                    Regex("<iframe[^>]*?src=[\"'][^\"']*youtube\\.com/embed/([a-zA-Z0-9_-]+)[^\"']*[\"'][^>]*>", RegexOption.IGNORE_CASE)
+                ) { match -> "\nyoutube(${match.groupValues[1]})\n" }
+        }
+
+        text = text
             .replace(Regex("<[^>]+>"), "")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
@@ -847,7 +1016,14 @@ object AniListApi {
             .replace(" !~", "")
             .replace("~!", "")
             .replace("!~", "")
-            .replace(Regex("img\\d*%?\\([^)]+\\)"), "")
+
+        if (!preserveMedia) {
+            text = text
+                .replace(Regex("img\\d*%?\\([^)]+\\)"), "")
+                .replace(Regex("(?:webm|youtube)\\([^)]+\\)"), "")
+        }
+
+        return text
             .replace(Regex("\\n{3,}"), "\n\n")
             .trim()
     }

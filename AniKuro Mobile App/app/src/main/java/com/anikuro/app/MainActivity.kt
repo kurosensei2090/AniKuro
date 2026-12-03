@@ -25,6 +25,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.Coil
+import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import com.anikuro.app.data.local.AiringNotificationScheduler
 import com.anikuro.app.data.local.AppReleaseInfo
 import com.anikuro.app.data.local.AppUpdater
@@ -58,6 +62,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Coil.setImageLoader(
+            ImageLoader.Builder(this)
+                .components {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        add(ImageDecoderDecoder.Factory())
+                    } else {
+                        add(GifDecoder.Factory())
+                    }
+                }
+                .crossfade(true)
+                .build()
+        )
         AiringNotificationScheduler.ensureChannel(this)
         requestNotificationPermissionOnFirstOpen()
         handleOAuthIntent(intent)
@@ -135,6 +151,7 @@ class MainActivity : ComponentActivity() {
                                     uiState = uiState,
                                     onUpdateFilters = viewModel::updateFilters,
                                     onResetFilters = viewModel::resetFilters,
+                                    onRefresh = viewModel::refreshDiscover,
                                     onLoadMore = { viewModel.loadDiscover(reset = false) },
                                     onOpenMedia = viewModel::openMediaDetail,
                                     onOpenUser = { user -> viewModel.openUserProfile(userId = user.id) },
@@ -160,8 +177,13 @@ class MainActivity : ComponentActivity() {
                                     onToggleFollowing = viewModel::setFeedFollowingOnly,
                                     onRefresh = viewModel::loadFeed,
                                     onToggleLike = viewModel::toggleLikeActivity,
+                                    onOpenComments = viewModel::openActivityComments,
+                                    onCloseComments = viewModel::closeActivityComments,
+                                    onPostReply = viewModel::postActivityReply,
+                                    onCreatePost = viewModel::createFeedPost,
                                     onOpenMedia = viewModel::openMediaDetail,
-                                    onOpenUser = { id, name -> viewModel.openUserProfile(userId = id, userName = name) }
+                                    onOpenUser = { id, name -> viewModel.openUserProfile(userId = id, userName = name) },
+                                    onRequireLogin = ::launchAniListOAuth
                                 )
                                 MainTab.PROFILE -> ProfileScreen(
                                     uiState = uiState,
@@ -196,6 +218,9 @@ class MainActivity : ComponentActivity() {
                                 viewModel.closeMediaDetail()
                                 viewModel.updateFilters({ nextFilters }, false)
                                 currentTab = MainTab.DISCOVER
+                            },
+                            onSubmitReview = { summary, body, score, isPrivate, onComplete ->
+                                viewModel.submitReview(selectedMedia.id, summary, body, score, isPrivate, onComplete)
                             },
                             onRequireLogin = ::launchAniListOAuth
                         )

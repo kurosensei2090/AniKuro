@@ -201,6 +201,15 @@ data class UserProfile(
     val favouriteManga: List<MediaItem> = emptyList()
 )
 
+data class ActivityReply(
+    val id: Int,
+    val userId: Int,
+    val userName: String,
+    val userAvatar: String?,
+    val text: String,
+    val createdAt: Long
+)
+
 data class ActivityItem(
     val id: Int,
     val type: String,

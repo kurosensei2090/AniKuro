@@ -58,6 +58,7 @@ fun DiscoverScreen(
     uiState: AniKuroUiState,
     onUpdateFilters: ((SearchFilters) -> SearchFilters, Boolean) -> Unit,
     onResetFilters: () -> Unit,
+    onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onOpenUser: (UserProfile) -> Unit,
@@ -103,11 +104,9 @@ fun DiscoverScreen(
         }
 
         // Content Area with Pull-to-Refresh
-        val isRefreshing = uiState.isDiscoverLoading &&
-            (uiState.discoverMedia.isNotEmpty() || uiState.discoverUsers.isNotEmpty())
         PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = { onUpdateFilters({ it }, false) },
+            isRefreshing = uiState.isDiscoverRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.weight(1f)
         ) {
             if (filters.target == DiscoverSearchTarget.USER || filters.query.trim().startsWith("@")) {

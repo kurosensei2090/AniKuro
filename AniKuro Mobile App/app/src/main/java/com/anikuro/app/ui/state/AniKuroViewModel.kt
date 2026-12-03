@@ -29,6 +29,7 @@ data class AniKuroUiState(
     val discoverMedia: List<MediaItem> = emptyList(),
     val discoverUsers: List<UserProfile> = emptyList(),
     val isDiscoverLoading: Boolean = false,
+    val isDiscoverRefreshing: Boolean = false,
     val discoverHasNextPage: Boolean = false,
     val discoverPage: Int = 1,
     val discoverError: String? = null,
@@ -51,6 +52,10 @@ data class AniKuroUiState(
     val activities: List<ActivityItem> = emptyList(),
     val isFeedLoading: Boolean = false,
     val feedError: String? = null,
+    val selectedActivity: ActivityItem? = null,
+    val activityReplies: List<ActivityReply> = emptyList(),
+    val isRepliesLoading: Boolean = false,
+    val isPostingReply: Boolean = false,
 
     // Media Detail Modal
     val selectedMedia: MediaItem? = null,
@@ -123,15 +128,20 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
         updateFilters({ SearchFilters() }, debounce = false)
     }
 
-    fun loadDiscover(reset: Boolean = true) {
+    fun refreshDiscover() {
+        loadDiscover(reset = true, isPullRefresh = true)
+    }
+
+    fun loadDiscover(reset: Boolean = true, isPullRefresh: Boolean = false) {
         viewModelScope.launch {
             val state = _uiState.value
             val targetPage = if (reset) 1 else state.discoverPage + 1
             _uiState.update {
                 it.copy(
-                    isDiscoverLoading = true,
+                    isDiscoverLoading = !isPullRefresh,
+                    isDiscoverRefreshing = isPullRefresh,
                     discoverError = null,
-                    discoverMedia = if (reset && it.filters.target != DiscoverSearchTarget.USER) emptyList() else it.discoverMedia
+                    discoverMedia = if (reset && !isPullRefresh && it.filters.target != DiscoverSearchTarget.USER) emptyList() else it.discoverMedia
                 )
             }
             try {
@@ -143,6 +153,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                             it.copy(
                                 discoverUsers = emptyList(),
                                 isDiscoverLoading = false,
+                                isDiscoverRefreshing = false,
                                 discoverHasNextPage = false,
                                 discoverPage = 1
                             )
@@ -155,6 +166,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                         cur.copy(
                             discoverUsers = merged,
                             isDiscoverLoading = false,
+                            isDiscoverRefreshing = false,
                             discoverHasNextPage = hasNext,
                             discoverPage = targetPage
                         )
@@ -166,6 +178,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                         cur.copy(
                             discoverMedia = merged,
                             isDiscoverLoading = false,
+                            isDiscoverRefreshing = false,
                             discoverHasNextPage = hasNext,
                             discoverPage = targetPage
                         )
@@ -175,6 +188,7 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isDiscoverLoading = false,
+                        isDiscoverRefreshing = false,
                         discoverError = e.message ?: "Failed to load catalog"
                     )
                 }
@@ -487,14 +501,136 @@ class AniKuroViewModel(application: Application) : AndroidViewModel(application)
             try {
                 val (newCount, newLiked) = AniListApi.toggleActivityLike(activity.id, token)
                 _uiState.update { cur ->
+                    val updatedList = cur.activities.map {
+                        if (it.id == activity.id) it.copy(likeCount = newCount, isLiked = newLiked) else it
+                    }
                     cur.copy(
-                        activities = cur.activities.map {
-                            if (it.id == activity.id) it.copy(likeCount = newCount, isLiked = newLiked) else it
-                        }
+                        activities = updatedList,
+                        selectedActivity = if (cur.selectedActivity?.id == activity.id) {
+                            cur.selectedActivity.copy(likeCount = newCount, isLiked = newLiked)
+                        } else cur.selectedActivity
                     )
                 }
             } catch (e: Exception) {
                 _messages.tryEmit(e.message ?: "Failed to like activity")
+            }
+        }
+    }
+
+    fun openActivityComments(activity: ActivityItem) {
+        _uiState.update {
+            it.copy(
+                selectedActivity = activity,
+                activityReplies = emptyList(),
+                isRepliesLoading = true
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val replies = AniListApi.fetchActivityReplies(activity.id, _uiState.value.token)
+                _uiState.update {
+                    if (it.selectedActivity?.id == activity.id) {
+                        it.copy(activityReplies = replies, isRepliesLoading = false)
+                    } else it
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isRepliesLoading = false) }
+                _messages.tryEmit(e.message ?: "Failed to load comments")
+            }
+        }
+    }
+
+    fun closeActivityComments() {
+        _uiState.update {
+            it.copy(
+                selectedActivity = null,
+                activityReplies = emptyList(),
+                isRepliesLoading = false,
+                isPostingReply = false
+            )
+        }
+    }
+
+    fun postActivityReply(activityId: Int, text: String) {
+        val token = _uiState.value.token
+        if (token.isNullOrBlank()) {
+            _messages.tryEmit("Sign in with AniList to comment")
+            return
+        }
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPostingReply = true) }
+            try {
+                val reply = AniListApi.saveActivityReply(activityId, text, token)
+                _uiState.update { cur ->
+                    val updatedReplies = cur.activityReplies + reply
+                    val updatedActivities = cur.activities.map {
+                        if (it.id == activityId) it.copy(replyCount = it.replyCount + 1) else it
+                    }
+                    cur.copy(
+                        activityReplies = updatedReplies,
+                        activities = updatedActivities,
+                        selectedActivity = cur.selectedActivity?.let {
+                            if (it.id == activityId) it.copy(replyCount = it.replyCount + 1) else it
+                        },
+                        isPostingReply = false
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isPostingReply = false) }
+                _messages.tryEmit(e.message ?: "Failed to post comment")
+            }
+        }
+    }
+
+    fun createFeedPost(text: String, onSuccess: () -> Unit = {}) {
+        val token = _uiState.value.token
+        if (token.isNullOrBlank()) {
+            _messages.tryEmit("Sign in with AniList to create a post")
+            return
+        }
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val post = AniListApi.saveTextActivity(text, token)
+                _uiState.update { cur ->
+                    cur.copy(activities = listOf(post) + cur.activities)
+                }
+                _messages.tryEmit("Post published")
+                onSuccess()
+            } catch (e: Exception) {
+                _messages.tryEmit(e.message ?: "Failed to publish post")
+            }
+        }
+    }
+
+    fun submitReview(
+        mediaId: Int,
+        summary: String,
+        body: String,
+        score: Int,
+        isPrivate: Boolean,
+        onComplete: (String?) -> Unit
+    ) {
+        val token = _uiState.value.token
+        if (token.isNullOrBlank()) {
+            onComplete("Please sign in with AniList to write a review")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val saved = AniListApi.saveReview(mediaId, summary, body, score, isPrivate, token)
+                _uiState.update { cur ->
+                    val detail = cur.mediaDetail
+                    if (detail != null && detail.media.id == mediaId) {
+                        val updatedReviews = listOf(saved) + detail.reviews.filter { it.id != saved.id }
+                        cur.copy(mediaDetail = detail.copy(reviews = updatedReviews))
+                    } else cur
+                }
+                _messages.tryEmit("Review published!")
+                onComplete(null)
+            } catch (e: Exception) {
+                onComplete(e.message ?: "Failed to publish review")
             }
         }
     }

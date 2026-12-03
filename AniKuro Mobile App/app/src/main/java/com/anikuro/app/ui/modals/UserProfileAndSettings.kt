@@ -459,7 +459,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
                                     if (info.isUpdateAvailable) {
                                         availableRelease = info
                                     } else {
-                                        statusMessage = "You are on the latest version (v$currentVersion)."
+                                        statusMessage = "No updates available. You are on the latest version (v$currentVersion)."
                                     }
                                 } catch (e: Exception) {
                                     statusMessage = e.message ?: "Could not check for updates."

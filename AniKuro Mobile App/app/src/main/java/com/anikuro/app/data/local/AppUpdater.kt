@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -26,8 +27,8 @@ data class AppReleaseInfo(
 )
 
 object AppUpdater {
-    private const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/kurosensei2090/AniKuro/releases/latest"
+    private const val RELEASES_API =
+        "https://api.github.com/repos/kurosensei2090/AniKuro/releases?per_page=10"
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -54,50 +55,82 @@ object AppUpdater {
     suspend fun checkForUpdates(context: Context): AppReleaseInfo = withContext(Dispatchers.IO) {
         val (currentVersion, currentBuild) = getCurrentVersionInfo(context)
         val request = Request.Builder()
-            .url(LATEST_RELEASE_API)
+            .url(RELEASES_API)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "AniKuro-Android/$currentVersion")
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IllegalStateException("No published releases found (HTTP ${response.code})")
+            if (response.code == 404) {
+                return@withContext AppReleaseInfo(
+                    tagName = "v$currentVersion",
+                    title = "v$currentVersion",
+                    changelog = "",
+                    apkDownloadUrl = null,
+                    htmlUrl = "https://github.com/kurosensei2090/AniKuro/releases",
+                    isUpdateAvailable = false
+                )
             }
-            val json = JSONObject(response.body?.string().orEmpty())
-            val tagName = json.optString("tag_name", "").trim()
-            val title = json.optString("name", tagName).ifBlank { tagName }
-            val body = json.optString("body", "").trim()
-            val htmlUrl = json.optString("html_url", "https://github.com/kurosensei2090/AniKuro/releases")
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Could not check for updates (HTTP ${response.code})")
+            }
 
-            var apkUrl: String? = null
-            val assets = json.optJSONArray("assets")
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
-                        break
+            val arr = JSONArray(response.body?.string().orEmpty())
+            var bestRelease: AppReleaseInfo? = null
+
+            for (i in 0 until arr.length()) {
+                val json = arr.optJSONObject(i) ?: continue
+                if (json.optBoolean("draft", false)) continue
+
+                val tagName = json.optString("tag_name", "").trim()
+                val title = json.optString("name", tagName).ifBlank { tagName }
+                val body = json.optString("body", "").trim()
+                val htmlUrl = json.optString("html_url", "https://github.com/kurosensei2090/AniKuro/releases")
+
+                var apkUrl: String? = null
+                var apkName = ""
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (j in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(j) ?: continue
+                        val name = asset.optString("name", "")
+                        if (name.endsWith(".apk", ignoreCase = true)) {
+                            apkName = name
+                            apkUrl = asset.optString("browser_download_url").takeIf { it.isNotBlank() }
+                            break
+                        }
                     }
+                }
+
+                val remoteBuild = Regex("(?:build\\s*[#_-]?|\\bb)(\\d+)", RegexOption.IGNORE_CASE)
+                    .find("$tagName\n$title\n$apkName\n$body")
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.toLongOrNull()
+
+                val isNewer = (remoteBuild != null && remoteBuild > currentBuild) ||
+                    compareVersions(tagName, currentVersion) > 0
+
+                if (isNewer) {
+                    bestRelease = AppReleaseInfo(
+                        tagName = tagName.ifBlank { "Latest" },
+                        title = title,
+                        changelog = body.ifBlank { "Bug fixes and improvements." },
+                        apkDownloadUrl = apkUrl,
+                        htmlUrl = htmlUrl,
+                        isUpdateAvailable = true
+                    )
+                    break
                 }
             }
 
-            val remoteBuild = Regex("build\\s*#?(\\d+)", RegexOption.IGNORE_CASE)
-                .find("$title\n$body")
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toLongOrNull()
-
-            val isNewer = (remoteBuild != null && remoteBuild > currentBuild) ||
-                compareVersions(tagName, currentVersion) > 0
-
-            AppReleaseInfo(
-                tagName = tagName.ifBlank { "Latest" },
-                title = title,
-                changelog = body.ifBlank { "Bug fixes and improvements." },
-                apkDownloadUrl = apkUrl,
-                htmlUrl = htmlUrl,
-                isUpdateAvailable = isNewer
+            bestRelease ?: AppReleaseInfo(
+                tagName = "v$currentVersion",
+                title = "v$currentVersion",
+                changelog = "",
+                apkDownloadUrl = null,
+                htmlUrl = "https://github.com/kurosensei2090/AniKuro/releases",
+                isUpdateAvailable = false
             )
         }
     }

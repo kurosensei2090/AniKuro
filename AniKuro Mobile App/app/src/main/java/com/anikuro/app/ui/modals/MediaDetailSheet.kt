@@ -30,7 +30,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.anikuro.app.data.model.*
+import com.anikuro.app.ui.components.MediaPickerDialog
 import com.anikuro.app.ui.components.MediaPosterCard
+import com.anikuro.app.ui.components.RichTextWithMedia
 import com.anikuro.app.ui.components.formatCountdown
 import com.anikuro.app.ui.components.formatMediaFormat
 import com.anikuro.app.ui.components.formatMediaStatus
@@ -52,12 +54,14 @@ fun MediaDetailSheet(
     onDeleteEntry: (UserListEntry) -> Unit,
     onToggleFavourite: () -> Unit = {},
     onFilterBy: (SearchFilters) -> Unit = {},
+    onSubmitReview: (String, String, Int, Boolean, (String?) -> Unit) -> Unit = { _, _, _, _, cb -> cb(null) },
     onRequireLogin: () -> Unit
 ) {
     val mediaTarget = if (media.type == MediaType.MANGA) DiscoverSearchTarget.MANGA else DiscoverSearchTarget.ANIME
     var showTrackEditor by remember { mutableStateOf(false) }
     var expandSynopsis by remember { mutableStateOf(false) }
     var selectedReview by remember { mutableStateOf<ReviewItem?>(null) }
+    var showReviewComposer by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     Dialog(
@@ -600,11 +604,44 @@ fun MediaDetailSheet(
             }
 
             // Reviews
-            if (detail != null && detail.reviews.isNotEmpty()) {
+            if (detail != null) {
                 item {
-                    DetailSectionTitle("Community Reviews")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Community Reviews",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                if (isLoggedIn) showReviewComposer = true else onRequireLogin()
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Write Review", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
-                items(detail.reviews, key = { it.id }) { rev ->
+                if (detail.reviews.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No community reviews yet. Be the first to write one!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    items(detail.reviews, key = { it.id }) { rev ->
                     ElevatedCard(
                         onClick = { selectedReview = rev },
                         shape = RoundedCornerShape(18.dp),
@@ -640,12 +677,13 @@ fun MediaDetailSheet(
                             }
                             if (rev.body.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
-                                Text(
+                                RichTextWithMedia(
                                     text = rev.body,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis
+                                    maxTextLines = 4,
+                                    maxMediaCount = 1,
+                                    mediaMaxHeightDp = 160
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
@@ -662,12 +700,28 @@ fun MediaDetailSheet(
         }
         }
     }
+    }
 
     val activeReview = selectedReview
     if (activeReview != null) {
         ReviewDetailSheet(
             review = activeReview,
             onDismiss = { selectedReview = null }
+        )
+    }
+
+    if (showReviewComposer) {
+        ReviewComposerSheet(
+            mediaTitle = media.title.english ?: media.title.romaji ?: media.title.native ?: "Media",
+            onDismiss = { showReviewComposer = false },
+            onSubmit = { summary, body, score, isPrivate, onComplete ->
+                onSubmitReview(summary, body, score, isPrivate) { error ->
+                    if (error == null) {
+                        showReviewComposer = false
+                    }
+                    onComplete(error)
+                }
+            }
         )
     }
 
@@ -892,12 +946,212 @@ private fun ReviewDetailSheet(
             }
 
             item {
-                Text(
+                RichTextWithMedia(
                     text = review.body.ifBlank { review.summary },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewComposerSheet(
+    mediaTitle: String,
+    onDismiss: () -> Unit,
+    onSubmit: (summary: String, body: String, score: Int, isPrivate: Boolean, onComplete: (String?) -> Unit) -> Unit
+) {
+    var summary by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var score by remember { mutableFloatStateOf(75f) }
+    var isPrivate by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showGifPicker by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Column {
+                    Text(
+                        text = "Write Community Review",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = mediaTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = summary,
+                    onValueChange = {
+                        summary = it
+                        errorMessage = null
+                    },
+                    label = { Text("Summary") },
+                    placeholder = { Text("Short headline (at least 20 characters on AniList)") },
+                    supportingText = { Text("${summary.trim().length} / 20+ min chars") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                )
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = body,
+                        onValueChange = {
+                            body = it
+                            errorMessage = null
+                        },
+                        label = { Text("Review Body") },
+                        placeholder = { Text("Share your detailed thoughts or add GIFs...") },
+                        supportingText = { Text("${body.trim().length} / 2200+ AniList min chars") },
+                        minLines = 5,
+                        maxLines = 10,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    FilledTonalButton(
+                        onClick = { showGifPicker = true },
+                        enabled = !isSubmitting
+                    ) {
+                        Icon(Icons.Rounded.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add GIF / Image / Video")
+                    }
+                }
+            }
+
+            item {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Score", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "${score.toInt()} / 100",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = score,
+                        onValueChange = { score = it },
+                        valueRange = 0f..100f
+                    )
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Private Review", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Only visible to you on AniList",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = isPrivate,
+                        onCheckedChange = { isPrivate = it }
+                    )
+                }
+            }
+
+            if (errorMessage != null) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isSubmitting,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel")
+                    }
+                    Button(
+                        onClick = {
+                            isSubmitting = true
+                            errorMessage = null
+                            onSubmit(summary.trim(), body.trim(), score.toInt(), isPrivate) { err ->
+                                isSubmitting = false
+                                if (err != null) {
+                                    errorMessage = err
+                                }
+                            }
+                        },
+                        enabled = !isSubmitting && summary.isNotBlank() && body.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("Post Review")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showGifPicker) {
+        MediaPickerDialog(
+            onDismiss = { showGifPicker = false },
+            onSelectMarkdown = { md ->
+                body = if (body.isBlank()) md else "$body\n\n$md"
+                errorMessage = null
+                showGifPicker = false
+            }
+        )
     }
 }
