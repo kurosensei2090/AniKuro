@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
                 .build()
         )
         AiringNotificationScheduler.ensureChannel(this)
+        AiringNotificationScheduler.checkAndNotifyDueEpisodes(this)
+        AiringNotificationScheduler.ensureBackgroundWorker(this)
         requestNotificationPermissionOnFirstOpen()
         handleOAuthIntent(intent)
 
@@ -272,6 +274,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AiringNotificationScheduler.checkAndNotifyDueEpisodes(this)
         viewModel.autoSyncIfNeeded()
     }
 

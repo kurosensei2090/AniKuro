@@ -1,26 +1,57 @@
 package com.anikuro.app;
 
+import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.anikuro.app.data.local.AiringNotificationScheduler;
 
 public class AiringNotificationReceiver extends BroadcastReceiver {
     private static final String CHANNEL_ID = "anikuro_airing_channel";
+    private static final String PREFS_NAME = "anikuro_notif_prefs";
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null) return;
+        if (context == null || intent == null) return;
         String title = intent.getStringExtra("title");
         String body = intent.getStringExtra("body");
         int id = intent.getIntExtra("id", (int) System.currentTimeMillis());
+        String notifKey = intent.getStringExtra("notif_key");
 
         if (title == null || body == null) return;
+        showNotification(context, title, body, id, notifKey);
+    }
+
+    public static void showNotification(
+        Context context,
+        String title,
+        String body,
+        int id,
+        String notifKey
+    ) {
+        AiringNotificationScheduler.INSTANCE.ensureChannel(context);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }
+
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (notifKey != null && prefs.getBoolean(notifKey, false)) {
+            return;
+        }
 
         try {
             Intent launchIntent = new Intent(context, MainActivity.class);
@@ -44,6 +75,7 @@ public class AiringNotificationReceiver extends BroadcastReceiver {
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                 .setColor(Color.parseColor("#38bdf8"))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent);
 
@@ -53,6 +85,11 @@ public class AiringNotificationReceiver extends BroadcastReceiver {
 
             NotificationManagerCompat notificationManager = NotificationManagerCompat.from(context);
             notificationManager.notify(id, builder.build());
+
+            if (notifKey != null) {
+                prefs.edit().putBoolean(notifKey, true).apply();
+            }
+        } catch (SecurityException ignored) {
         } catch (Exception e) {
             e.printStackTrace();
         }
