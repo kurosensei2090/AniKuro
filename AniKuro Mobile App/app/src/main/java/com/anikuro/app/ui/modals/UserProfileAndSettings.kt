@@ -603,13 +603,9 @@ fun UpdateAvailableDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isDownloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableIntStateOf(0) }
-    var errorText by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = { if (!isDownloading) onDismiss() },
+        onDismissRequest = onDismiss,
         title = {
             Column {
                 Text("Update Available", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -625,7 +621,7 @@ fun UpdateAvailableDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 340.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Text("What's New:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -634,68 +630,25 @@ fun UpdateAvailableDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-
-                if (isDownloading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinearProgressIndicator(
-                            progress = { progress / 100f },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = "Downloading update... $progress%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                errorText?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                Text(
+                    text = "Tapping Download opens Chrome to download the latest APK directly from GitHub. Install it from your browser's Downloads section.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
             Button(
-                enabled = !isDownloading,
                 onClick = {
-                    val apkUrl = release.apkDownloadUrl
-                    if (apkUrl.isNullOrBlank()) {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl))
-                        )
-                        onDismiss()
-                        return@Button
-                    }
-                    isDownloading = true
-                    errorText = null
-                    scope.launch {
-                        try {
-                            AppUpdater.downloadAndInstallApk(
-                                context = context,
-                                apkUrl = apkUrl,
-                                tagName = release.tagName,
-                                onProgress = { pct -> progress = pct }
-                            )
-                            onDismiss()
-                        } catch (e: Exception) {
-                            errorText = e.message ?: "Download failed"
-                        } finally {
-                            isDownloading = false
-                        }
-                    }
+                    AppUpdater.openUpdateInBrowser(context, release)
+                    onDismiss()
                 }
             ) {
-                Text(if (isDownloading) "Downloading..." else "Update Now")
+                Text("Download")
             }
         },
         dismissButton = {
-            if (!isDownloading) {
-                TextButton(onClick = onDismiss) { Text("Later") }
-            }
+            TextButton(onClick = onDismiss) { Text("Later") }
         }
     )
 }

@@ -1,20 +1,16 @@
 package com.anikuro.app.data.local
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class AppReleaseInfo(
@@ -135,87 +131,20 @@ object AppUpdater {
         }
     }
 
-    suspend fun downloadAndInstallApk(
-        context: Context,
-        apkUrl: String,
-        tagName: String,
-        onProgress: (Int) -> Unit
-    ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            withContext(Dispatchers.Main) {
-                val permIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(permIntent)
-            }
-            throw IllegalStateException("Please allow 'Install unknown apps' for AniKuro, then tap Update again.")
+    fun openUpdateInBrowser(context: Context, release: AppReleaseInfo) {
+        val targetUrl = release.apkDownloadUrl?.takeIf { it.isNotBlank() } ?: release.htmlUrl
+        val uri = Uri.parse(targetUrl)
+        val chromeIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.android.chrome")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-
-        val apkFile = withContext(Dispatchers.IO) {
-            val dir = context.externalCacheDir ?: context.cacheDir
-            val safeName = "AniKuro-${tagName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.apk"
-            val outFile = File(dir, safeName)
-            if (outFile.exists()) outFile.delete()
-
-            val request = Request.Builder()
-                .url(apkUrl)
-                .header("User-Agent", "AniKuro-Android")
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IllegalStateException("Download failed (HTTP ${response.code})")
-                }
-                val body = response.body ?: throw IllegalStateException("Empty APK download")
-                val totalBytes = body.contentLength()
-                var downloaded = 0L
-                val buffer = ByteArray(8192)
-                var lastPct = -1
-
-                body.byteStream().use { input ->
-                    FileOutputStream(outFile).use { output ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0) {
-                                val pct = ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    onProgress(pct)
-                                }
-                            }
-                        }
-                        output.flush()
-                    }
-                }
-            }
-
-            // Verify ZIP/APK magic header (PK)
-            FileInputStream(outFile).use { fis ->
-                val magic = ByteArray(2)
-                if (fis.read(magic) != 2 || magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()) {
-                    outFile.delete()
-                    throw IllegalStateException("Downloaded file is not a valid APK package.")
-                }
-            }
-            outFile
-        }
-
-        withContext(Dispatchers.Main) {
-            val apkUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            context.startActivity(chromeIntent)
+        } catch (_: ActivityNotFoundException) {
+            val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(installIntent)
+            context.startActivity(fallbackIntent)
         }
     }
 
