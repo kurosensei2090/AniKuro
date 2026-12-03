@@ -219,14 +219,16 @@ fun SettingsSheet(
                             onUpdateSettings { it.copy(appLockEnabled = checked) }
                             return@Switch
                         }
-                        if (!AppLockHelper.isDeviceSecured(context)) {
-                            lockError = "Set a screen lock (PIN, password, or fingerprint) in Android Settings first"
+                        val biometricError = AppLockHelper.checkBiometricReady(context)
+                        if (biometricError != null) {
+                            lockError = biometricError
                             return@Switch
                         }
                         AppLockHelper.authenticate(
                             activity = activity,
                             title = if (checked) "Enable App Lock" else "Disable App Lock",
-                            subtitle = "Confirm with fingerprint or device password",
+                            subtitle = "Verify your fingerprint to continue",
+                            requireBiometricOnly = true,
                             onSuccess = {
                                 onUpdateSettings { it.copy(appLockEnabled = checked) }
                             },

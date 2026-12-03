@@ -9,7 +9,7 @@ import androidx.fragment.app.FragmentActivity
 
 object AppLockHelper {
 
-    private fun allowedAuthenticators(): Int {
+    private fun unlockAuthenticators(): Int {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.BIOMETRIC_WEAK or
@@ -20,22 +20,35 @@ object AppLockHelper {
         }
     }
 
-    fun isDeviceSecured(context: Context): Boolean {
+    private fun biometricOnlyAuthenticators(): Int {
+        return BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+    }
+
+    fun checkBiometricReady(context: Context): String? {
         val manager = BiometricManager.from(context)
         val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            manager.canAuthenticate(allowedAuthenticators())
+            manager.canAuthenticate(biometricOnlyAuthenticators())
         } else {
             @Suppress("DEPRECATION")
             manager.canAuthenticate()
         }
-        return result == BiometricManager.BIOMETRIC_SUCCESS ||
-            result == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+        return when (result) {
+            BiometricManager.BIOMETRIC_SUCCESS -> null
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ->
+                "Please enroll a fingerprint in Android Settings first"
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
+                "Fingerprint sensor is unavailable on this device"
+            else -> "Fingerprint authentication is not available"
+        }
     }
 
     fun authenticate(
         activity: FragmentActivity,
         title: String = "Unlock AniKuro",
         subtitle: String = "Use your fingerprint, face, or device password",
+        requireBiometricOnly: Boolean = false,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -60,11 +73,18 @@ object AppLockHelper {
             .setTitle(title)
             .setSubtitle(subtitle)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            builder.setAllowedAuthenticators(allowedAuthenticators())
+        if (requireBiometricOnly) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(biometricOnlyAuthenticators())
+            }
+            builder.setNegativeButtonText("Cancel")
         } else {
-            @Suppress("DEPRECATION")
-            builder.setDeviceCredentialAllowed(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(unlockAuthenticators())
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
+            }
         }
 
         prompt.authenticate(builder.build())
