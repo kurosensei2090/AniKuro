@@ -26,9 +26,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -110,6 +117,67 @@ fun extractYouTubeId(input: String): String? {
 
 fun formatAniListGifMarkdown(url: String): String = "img(${url.trim()})"
 
+private val INLINE_MD_REGEX = Regex(
+    """\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|`([^`\n]+)`|\[([^\]]+)]\(([^)\s]+)\)|(?<!\w)\*([^*\n]+)\*(?!\w)|(?<!\w)_([^_\n]+)_(?!\w)"""
+)
+
+private fun parseAniListMarkdown(raw: String, linkColor: Color): AnnotatedString {
+    val normalized = raw
+        .replace("~~~", "")
+        .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), "")
+        .replace(Regex("(?m)^\\s*>\\s?"), "│ ")
+        .replace(Regex("(?m)^\\s*[-*_]{3,}\\s*$"), "")
+        .trim()
+
+    return buildAnnotatedString {
+        var cursor = 0
+        for (match in INLINE_MD_REGEX.findAll(normalized)) {
+            if (match.range.first > cursor) {
+                append(normalized.substring(cursor, match.range.first))
+            }
+            val boldItalic = match.groupValues[1]
+            val boldStar = match.groupValues[2]
+            val boldUnder = match.groupValues[3]
+            val strike = match.groupValues[4]
+            val code = match.groupValues[5]
+            val linkText = match.groupValues[6]
+            val italicStar = match.groupValues[8]
+            val italicUnder = match.groupValues[9]
+
+            when {
+                boldItalic.isNotEmpty() -> withStyle(
+                    SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
+                ) { append(boldItalic) }
+                boldStar.isNotEmpty() -> withStyle(
+                    SpanStyle(fontWeight = FontWeight.Bold)
+                ) { append(boldStar) }
+                boldUnder.isNotEmpty() -> withStyle(
+                    SpanStyle(fontWeight = FontWeight.Bold)
+                ) { append(boldUnder) }
+                strike.isNotEmpty() -> withStyle(
+                    SpanStyle(textDecoration = TextDecoration.LineThrough)
+                ) { append(strike) }
+                code.isNotEmpty() -> withStyle(
+                    SpanStyle(fontFamily = FontFamily.Monospace)
+                ) { append(code) }
+                linkText.isNotEmpty() -> withStyle(
+                    SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                ) { append(linkText) }
+                italicStar.isNotEmpty() -> withStyle(
+                    SpanStyle(fontStyle = FontStyle.Italic)
+                ) { append(italicStar) }
+                italicUnder.isNotEmpty() -> withStyle(
+                    SpanStyle(fontStyle = FontStyle.Italic)
+                ) { append(italicUnder) }
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < normalized.length) {
+            append(normalized.substring(cursor))
+        }
+    }
+}
+
 /**
  * Renders AniList rich text containing embedded images, stickers (`img150(url)`),
  * animated GIFs, direct videos (`webm(url)` / `.mp4`), and YouTube embeds (`youtube(id)`).
@@ -127,6 +195,7 @@ fun RichTextWithMedia(
     val segments = remember(text) { parseRichSegments(text) }
     if (segments.isEmpty()) return
 
+    val linkColor = MaterialTheme.colorScheme.primary
     var mediaShown = 0
     var textShown = false
 
@@ -139,13 +208,18 @@ fun RichTextWithMedia(
                 is RichSegment.Text -> {
                     if (maxTextLines == Int.MAX_VALUE || !textShown) {
                         textShown = true
-                        Text(
-                            text = segment.value,
-                            style = style,
-                            color = color,
-                            maxLines = maxTextLines,
-                            overflow = if (maxTextLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
-                        )
+                        val formatted = remember(segment.value, linkColor) {
+                            parseAniListMarkdown(segment.value, linkColor)
+                        }
+                        if (formatted.isNotEmpty()) {
+                            Text(
+                                text = formatted,
+                                style = style,
+                                color = color,
+                                maxLines = maxTextLines,
+                                overflow = if (maxTextLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 is RichSegment.Image -> {

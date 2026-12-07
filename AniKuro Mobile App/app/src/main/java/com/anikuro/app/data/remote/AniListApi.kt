@@ -1017,15 +1017,25 @@ object AniListApi {
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
+            .replace("&nbsp;", " ")
             .replace("~! ", "")
             .replace(" !~", "")
             .replace("~!", "")
             .replace("!~", "")
+            .replace("~~~", "")
 
         if (!preserveMedia) {
             text = text
                 .replace(Regex("img\\d*%?\\([^)]+\\)"), "")
                 .replace(Regex("(?:webm|youtube)\\([^)]+\\)"), "")
+                .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+                .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), "")
+                .replace(Regex("(?m)^\\s*>\\s?"), "")
+                .replace(Regex("(?m)^\\s*[-*_]{3,}\\s*$"), "")
+                .replace(Regex("\\*{1,3}([^*\\n]+)\\*{1,3}"), "$1")
+                .replace(Regex("_{2}([^_\\n]+)_{2}"), "$1")
+                .replace(Regex("~~([^~\\n]+)~~"), "$1")
+                .replace(Regex("`([^`\\n]+)`"), "$1")
         }
 
         return text
